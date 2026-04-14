@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>I3S Viewer (Integrated Mesh)</title>
+  <style>
+    html, body, #viewDiv { height: 100%; margin: 0; }
+    body { font-family: "Segoe UI", Arial, sans-serif; }
+    #hud {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 10;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.72);
+      color: #fff;
+      max-width: min(420px, calc(100vw - 20px));
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    }
+    #hud code {
+      color: #d6f0ff;
+      display: block;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #controls {
+      display: grid;
+      gap: 8px;
+      margin: 10px 0 12px;
+    }
+    .control {
+      display: grid;
+      gap: 4px;
+    }
+    .control label {
+      font-size: 12px;
+      color: #d0d7de;
+    }
+    button, input[type="checkbox"] {
+      accent-color: #ff8800;
+    }
+    .service-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .service-actions button {
+      border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 6px;
+      padding: 6px 9px;
+      background: rgba(255,255,255,0.10);
+      color: #fff;
+      cursor: pointer;
+    }
+    .service-actions button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .service-list {
+      display: grid;
+      gap: 6px;
+      max-height: 180px;
+      overflow-y: auto;
+      padding: 8px;
+      border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 8px;
+      background: rgba(255,255,255,0.08);
+    }
+    .service-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+    .helper {
+      font-size: 11px;
+      color: #b7c0c8;
+    }
+    .toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+    .meta {
+      font-size: 12px;
+      line-height: 1.45;
+      display: grid;
+      gap: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div><b>Status</b>: <span id="status">initialisiere</span></div>
+    <div id="controls">
+      <div class="control">
+        <label for="serviceList">Gebiete</label>
+        <div class="service-actions">
+          <button type="button" id="selectAllBtn">Alle</button>
+          <button type="button" id="selectNoneBtn">Keine</button>
+        </div>
+        <div id="serviceList" class="service-list"></div>
+        <div class="helper">Alle aktivierten Gebiete werden gleichzeitig geladen.</div>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="boundaryToggle" />
+        <span>Projektgrenze anzeigen</span>
+      </label>
+    </div>
+    <div class="meta">
+      <div>SceneServer(s): <code id="url"></code></div>
+      <div>Grenze(n): <code id="boundary"></code></div>
+    </div>
+  </div>
+  <div id="viewDiv"></div>
+
+<script>
+(function(){
+  const qs = new URLSearchParams(location.search);
+  const initialServiceNames = (() => {
+    const repeated = qs.getAll("service").map((value) => value.trim()).filter(Boolean);
+    if (repeated.length) {
+      return repeated;
+    }
+    return (qs.get("services") || "")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
+  })();
+  const initialDirectUrl = qs.get("url") || "";
+  const initialBoundaryUrl = qs.get("boundaryUrl") || "";
+  const initialShowBoundary = ["1", "true", "yes"].includes((qs.get("showBoundary") || "").toLowerCase());
+
+  const statusEl = document.getElementById("status");
+  const serviceListEl = document.getElementById("serviceList");
+  const selectAllBtnEl = document.getElementById("selectAllBtn");
+  const selectNoneBtnEl = document.getElementById("selectNoneBtn");
+  const boundaryToggleEl = document.getElementById("boundaryToggle");
+  const urlEl = document.getElementById("url");
+  const boundaryEl = document.getElementById("boundary");
+
+  const appState = {
+    services: [],
+    selectedServiceNames: [],
+    showBoundary: initialShowBoundary,
+    directUrl: initialDirectUrl,
+    directBoundaryUrl: initialBoundaryUrl,
+    map: null,
+    view: null,
+    modules: null,
+    activeMeshLayers: [],
+    activeBoundaryLayers: [],
+  };
+
+  function setStatus(text) {
+    statusEl.textContent = text;
+  }
+
+  function updateMeta(sceneServerUrl, boundaryUrl) {
+    urlEl.textContent = sceneServerUrl || "(fehlend)";
+    boundaryEl.textContent = boundaryUrl || "(aus)";
+  }
+
+  function normalizeServiceItem(item) {
+    return {
+      service_name: item.service_name,
+      title: item.title || item.service_name,
+      scene_server_url: item.scene_server_url || `/${item.service_name}/SceneServer`,
+      layer_url: item.layer_url || `/${item.service_name}/SceneServer/layers/0`,
+      boundary_url: item.boundary_url || null,
+    };
+  }
+
+  function spatialReferenceKey(spatialReference) {
+    if (!spatialReference) {
+      return "wkid:4326";
+    }
+    if (spatialReference.latestWkid) {
+      return `latestWkid:${spatialReference.latestWkid}`;
+    }
+    if (spatialReference.wkid) {
+      return `wkid:${spatialReference.wkid}`;
+    }
+    if (spatialReference.wkt) {
+      return `wkt:${spatialReference.wkt}`;
+    }
+    return JSON.stringify(spatialReference);
+  }
+
+  function resolveSelectedServiceNames(names) {
+    const wanted = new Set(names);
+    return appState.services
+      .map((item) => item.service_name)
+      .filter((serviceName) => wanted.has(serviceName));
+  }
+
+  async function loadCss(href) {
+    return new Promise((resolve, reject) => {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = href;
+      link.onload = () => resolve(true);
+      link.onerror = () => reject(new Error("css load fail"));
+      document.head.appendChild(link);
+    });
+  }
+
+  async function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.type = "module";
+      script.src = src;
+      script.onload = () => resolve(true);
+      script.onerror = () => reject(new Error("script load fail"));
+      document.head.appendChild(script);
+    });
+  }
+
+  async function loadArcGisSdk() {
+    setStatus("lade ArcGIS SDK");
+    const localJs = "/vendor/arcgis/5.0/";
+    const localCss = "/vendor/arcgis/5.0/esri/themes/light/main.css";
+    const cdnJs = "https://js.arcgis.com/5.0/";
+    const cdnCss = "https://js.arcgis.com/5.0/esri/themes/light/main.css";
+
+    try {
+      await loadCss(localCss);
+      await loadScript(localJs);
+    } catch (_) {
+      await loadCss(cdnCss);
+      await loadScript(cdnJs);
+    }
+
+    if (!window.$arcgis) {
+      throw new Error("$arcgis loader missing");
+    }
+
+    const [Map, SceneView, IntegratedMeshLayer, Extent, GeoJSONLayer] = await Promise.all([
+      $arcgis.import("@arcgis/core/Map.js"),
+      $arcgis.import("@arcgis/core/views/SceneView.js"),
+      $arcgis.import("@arcgis/core/layers/IntegratedMeshLayer.js"),
+      $arcgis.import("@arcgis/core/geometry/Extent.js"),
+      $arcgis.import("@arcgis/core/layers/GeoJSONLayer.js"),
+    ]);
+
+    appState.modules = { Map, SceneView, IntegratedMeshLayer, Extent, GeoJSONLayer };
+  }
+
+  async function loadServicesCatalog() {
+    try {
+      const response = await fetch("/viewer/services.json", { cache: "no-store" });
+      if (!response.ok) {
+        return [];
+      }
+      const payload = await response.json();
+      return Array.isArray(payload.items) ? payload.items.map(normalizeServiceItem) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function buildDirectService() {
+    if (!appState.directUrl) {
+      return null;
+    }
+    return normalizeServiceItem({
+      service_name: "direct-url",
+      title: "Direkte URL",
+      scene_server_url: appState.directUrl,
+      layer_url: `${appState.directUrl.replace(/\/+$/, "")}/layers/0`,
+      boundary_url: appState.directBoundaryUrl || null,
+    });
+  }
+
+  function syncSelectionUi() {
+    const selected = new Set(appState.selectedServiceNames);
+    serviceListEl.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+      input.checked = selected.has(input.value);
+    });
+    selectAllBtnEl.disabled = !appState.services.length || appState.selectedServiceNames.length === appState.services.length;
+    selectNoneBtnEl.disabled = appState.selectedServiceNames.length === 0;
+  }
+
+  function populateServiceList() {
+    const items = appState.services;
+    serviceListEl.innerHTML = "";
+    items.forEach((item) => {
+      const label = document.createElement("label");
+      label.className = "service-item";
+
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = item.service_name;
+      input.checked = appState.selectedServiceNames.includes(item.service_name);
+      input.addEventListener("change", async (event) => {
+        const selected = new Set(appState.selectedServiceNames);
+        if (event.target.checked) {
+          selected.add(item.service_name);
+        } else {
+          selected.delete(item.service_name);
+        }
+        appState.selectedServiceNames = resolveSelectedServiceNames([...selected]);
+        syncSelectionUi();
+        await applySelectedServices();
+      });
+
+      const text = document.createElement("span");
+      text.textContent = item.title;
+
+      label.appendChild(input);
+      label.appendChild(text);
+      serviceListEl.appendChild(label);
+    });
+    syncSelectionUi();
+  }
+
+  function getSelectedServices() {
+    const selected = new Set(appState.selectedServiceNames);
+    return appState.services.filter((item) => selected.has(item.service_name));
+  }
+
+  function updateUrlState() {
+    const next = new URLSearchParams(location.search);
+    next.delete("service");
+    next.delete("services");
+    next.delete("url");
+    next.delete("boundaryUrl");
+
+    getSelectedServices().forEach((service) => {
+      if (service.service_name === "direct-url") {
+        next.set("url", service.scene_server_url);
+        if (service.boundary_url) {
+          next.set("boundaryUrl", service.boundary_url);
+        }
+        return;
+      }
+      next.append("service", service.service_name);
+    });
+
+    if (appState.showBoundary) {
+      next.set("showBoundary", "1");
+    } else {
+      next.delete("showBoundary");
+    }
+
+    const query = next.toString();
+    history.replaceState(null, "", query ? `${location.pathname}?${query}` : location.pathname);
+  }
+
+  async function ensureView(spatialReference) {
+    const { Map, SceneView } = appState.modules;
+    if (!appState.map) {
+      appState.map = new Map({ basemap: null, ground: null, layers: [] });
+    }
+    if (!appState.view) {
+      appState.view = new SceneView({
+        container: "viewDiv",
+        map: appState.map,
+        viewingMode: "local",
+        qualityProfile: "high",
+        spatialReference
+      });
+      await appState.view.when();
+    }
+  }
+
+  function clearActiveLayers() {
+    if (!appState.map) {
+      appState.activeMeshLayers = [];
+      appState.activeBoundaryLayers = [];
+      return;
+    }
+
+    [...appState.activeMeshLayers, ...appState.activeBoundaryLayers].forEach((layer) => {
+      appState.map.remove(layer);
+      layer.destroy?.();
+    });
+    appState.activeMeshLayers = [];
+    appState.activeBoundaryLayers = [];
+  }
+
+  function combineExtents(extents) {
+    if (!extents.length) {
+      return null;
+    }
+    const first = extents[0];
+    return extents.slice(1).reduce((combined, current) => ({
+      xmin: Math.min(combined.xmin, current.xmin),
+      ymin: Math.min(combined.ymin, current.ymin),
+      xmax: Math.max(combined.xmax, current.xmax),
+      ymax: Math.max(combined.ymax, current.ymax),
+      spatialReference: combined.spatialReference
+    }), first);
+  }
+
+  async function loadSelectedServices() {
+    const selectedServices = getSelectedServices();
+    if (!selectedServices.length) {
+      clearActiveLayers();
+      boundaryToggleEl.disabled = true;
+      boundaryToggleEl.checked = appState.showBoundary;
+      updateMeta("", "");
+      updateUrlState();
+      setStatus("Kein Gebiet ausgewaehlt");
+      return;
+    }
+
+    const { IntegratedMeshLayer, Extent, GeoJSONLayer } = appState.modules;
+
+    setStatus("lade Service-JSON");
+    const servicePayloads = await Promise.all(selectedServices.map(async (service) => {
+      const sceneServerUrl = service.scene_server_url;
+      const sceneServerJson = await fetch(sceneServerUrl, { cache: "no-store" }).then((response) => {
+        if (!response.ok) {
+          throw new Error(`${service.title}: Service HTTP ${response.status}`);
+        }
+        return response.json();
+      });
+      const layerInfo = sceneServerJson.layers && sceneServerJson.layers[0] ? sceneServerJson.layers[0] : null;
+      if (!layerInfo) {
+        throw new Error(`${service.title}: layers[0] fehlt`);
+      }
+      return { service, sceneServerUrl, layerInfo };
+    }));
+
+    const spatialReference = servicePayloads[0].layerInfo.spatialReference || { wkid: 4326 };
+    const expectedSrKey = spatialReferenceKey(spatialReference);
+    servicePayloads.slice(1).forEach(({ service, layerInfo }) => {
+      const srKey = spatialReferenceKey(layerInfo.spatialReference || { wkid: 4326 });
+      if (srKey !== expectedSrKey) {
+        throw new Error(`${service.title}: abweichender Raumbezug, gemeinsames Anzeigen nicht moeglich`);
+      }
+    });
+
+    await ensureView(spatialReference);
+
+    const meshLayers = servicePayloads.map(({ service, sceneServerUrl, layerInfo }) => new IntegratedMeshLayer({
+      url: sceneServerUrl,
+      title: service.title || layerInfo.name || service.service_name
+    }));
+
+    const boundaryLayers = [];
+    if (appState.showBoundary) {
+      servicePayloads.forEach(({ service }) => {
+        if (!service.boundary_url) {
+          return;
+        }
+        boundaryLayers.push(new GeoJSONLayer({
+          url: service.boundary_url,
+          title: `Projektgrenze ${service.title}`,
+          renderer: {
+            type: "simple",
+            symbol: {
+              type: "simple-fill",
+              color: [0, 0, 0, 0],
+              outline: {
+                color: [255, 136, 0, 1],
+                width: 2
+              }
+            }
+          }
+        }));
+      });
+    }
+
+    clearActiveLayers();
+    meshLayers.forEach((layer) => appState.map.add(layer));
+    boundaryLayers.forEach((layer) => appState.map.add(layer));
+    appState.activeMeshLayers = meshLayers;
+    appState.activeBoundaryLayers = boundaryLayers;
+
+    await Promise.all(meshLayers.map((layer) => layer.when()));
+
+    const combinedExtent = combineExtents(servicePayloads
+      .map(({ layerInfo }) => layerInfo.store && Array.isArray(layerInfo.store.extent) && layerInfo.store.extent.length === 4
+        ? {
+            xmin: layerInfo.store.extent[0],
+            ymin: layerInfo.store.extent[1],
+            xmax: layerInfo.store.extent[2],
+            ymax: layerInfo.store.extent[3],
+            spatialReference
+          }
+        : null)
+      .filter(Boolean));
+    if (combinedExtent) {
+      await appState.view.goTo(new Extent(combinedExtent).expand(1.15));
+    }
+
+    boundaryToggleEl.disabled = !selectedServices.some((service) => service.boundary_url);
+    boundaryToggleEl.checked = appState.showBoundary;
+    updateMeta(
+      servicePayloads.map(({ sceneServerUrl }) => sceneServerUrl).join("\n"),
+      appState.showBoundary
+        ? servicePayloads.map(({ service }) => service.boundary_url).filter(Boolean).join("\n") || "(nicht verfuegbar)"
+        : ""
+    );
+    updateUrlState();
+    setStatus(`bereit (${selectedServices.length} Gebiet${selectedServices.length === 1 ? "" : "e"})`);
+  }
+
+  async function applySelectedServices() {
+    await loadSelectedServices();
+  }
+
+  async function boot() {
+    await loadArcGisSdk();
+    const catalogServices = await loadServicesCatalog();
+    const directService = buildDirectService();
+
+    appState.services = catalogServices;
+    if (directService && !appState.services.some((item) => item.service_name === directService.service_name)) {
+      appState.services = [directService, ...appState.services];
+    }
+
+    if (!appState.services.length) {
+      throw new Error("Keine gebauten Services gefunden. Fuehre zuerst den Build aus.");
+    }
+
+    appState.selectedServiceNames = resolveSelectedServiceNames(initialServiceNames);
+    if (!appState.selectedServiceNames.length) {
+      appState.selectedServiceNames = [directService ? directService.service_name : appState.services[0].service_name];
+    }
+
+    populateServiceList();
+
+    selectAllBtnEl.addEventListener("click", async () => {
+      appState.selectedServiceNames = appState.services.map((item) => item.service_name);
+      syncSelectionUi();
+      await applySelectedServices();
+    });
+
+    selectNoneBtnEl.addEventListener("click", async () => {
+      appState.selectedServiceNames = [];
+      syncSelectionUi();
+      await applySelectedServices();
+    });
+
+    boundaryToggleEl.checked = appState.showBoundary;
+    boundaryToggleEl.addEventListener("change", async (event) => {
+      appState.showBoundary = event.target.checked;
+      await applySelectedServices();
+    });
+
+    await applySelectedServices();
+  }
+
+  boot().catch((error) => {
+    setStatus(`Fehler: ${error.message}`);
+    console.error(error);
+  });
+})();
+</script>
+</body>
+</html>

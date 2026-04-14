@@ -1,0 +1,128 @@
+{
+  "paths": {
+    "slpk_dir": "../slpk",
+    "shapefile_dir": "../shp/Projektgrenzen_2025",
+    "extract_dir": "../mesh-output/extracted",
+    "webroot_dir": "../mesh-output/webroot",
+    "viewer_source": "run/viewer_index.html"
+  },
+  "test_exports": {
+    "publish_clip_boundaries": true,
+    "boundary_output_dir": "../mesh-output/webroot/__debug/project-boundaries",
+    "boundary_epsg": 4326
+  },
+  "jobs": [
+    {
+      "name": "bf25-los1-leipzig",
+      "service_name": "bf25-los1-leipzig",
+      "title": "BF25 Los1 Leipzig",
+      "clip_shapefile": "BF25_Los1_Leipzig.shp",
+      "clip_layer": "BF25_Los1_Leipzig",
+      "slpk_prefixes": [
+        "leipzig_"
+      ],
+      "layer_overrides": {
+        "name": "BF25 Los1 Leipzig"
+      },
+      "scene_overrides": {}
+    },
+    {
+      "name": "bf25-los2-torgau",
+      "service_name": "bf25-los2-torgau",
+      "title": "BF25 Los2 Torgau",
+      "clip_shapefile": "BF25_Los2_Torgau.shp",
+      "clip_layer": "BF25_Los2_Torgau",
+      "slpk_prefixes": [
+        "torgau_"
+      ],
+      "layer_overrides": {
+        "name": "BF25 Los2 Torgau"
+      },
+      "scene_overrides": {}
+    },
+    {
+      "name": "bf25-los3-grimma",
+      "service_name": "bf25-los3-grimma",
+      "title": "BF25 Los3 Grimma",
+      "clip_shapefile": "BF25_Los3_Grimma.shp",
+      "clip_layer": "BF25_Los3_Grimma",
+      "slpk_prefixes": [
+        "grimma_"
+      ],
+      "layer_overrides": {
+        "name": "BF25 Los3 Grimma"
+      },
+      "scene_overrides": {}
+    },
+    {
+      "name": "bf25-los4-chemnitz",
+      "service_name": "bf25-los4-chemnitz",
+      "title": "BF25 Los4 Chemnitz",
+      "clip_shapefile": "BF25_Los4_Chemnitz.shp",
+      "clip_layer": "BF25_Los4_Chemnitz",
+      "slpk_prefixes": [
+        "chemnitz_"
+      ],
+      "layer_overrides": {
+        "name": "BF25 Los4 Chemnitz"
+      },
+      "scene_overrides": {}
+    },
+    {
+      "name": "bf25-los5-plauen",
+      "service_name": "bf25-los5-plauen",
+      "title": "BF25 Los5 Plauen",
+      "clip_shapefile": "BF25_Los5_Plauen.shp",
+      "clip_layer": "BF25_Los5_Plauen",
+      "slpk_prefixes": [
+        "plauen_"
+      ],
+      "layer_overrides": {
+        "name": "BF25 Los5 Plauen"
+      },
+      "scene_overrides": {}
+    },
+    {
+      "name": "bf25-los6-zwickau",
+      "service_name": "bf25-los6-zwickau",
+      "title": "BF25 Los6 Zwickau",
+      "clip_shapefile": "BF25_Los6_Zwickau.shp",
+      "clip_layer": "BF25_Los6_Zwickau",
+      "slpk_prefixes": [
+        "zwickau_"
+      ],
+      "layer_overrides": {
+        "name": "BF25 Los6 Zwickau"
+      },
+      "scene_overrides": {}
+    },
+    {
+      "name": "bf25-los7-aue",
+      "service_name": "bf25-los7-aue",
+      "title": "BF25 Los7 Aue",
+      "clip_shapefile": "BF25_Los7_Aue.shp",
+      "clip_layer": "BF25_Los7_Aue",
+      "slpk_prefixes": [
+        "aue_"
+      ],
+      "layer_overrides": {
+        "name": "BF25 Los7 Aue"
+      },
+      "scene_overrides": {}
+    },
+    {
+      "name": "bf25-los8-marienberg",
+      "service_name": "bf25-los8-marienberg",
+      "title": "BF25 Los8 Marienberg",
+      "clip_shapefile": "BF25_Los8_Marienberg.shp",
+      "clip_layer": "BF25_Los8_Marienberg",
+      "slpk_prefixes": [
+        "marienberg_"
+      ],
+      "layer_overrides": {
+        "name": "BF25 Los8 Marienberg"
+      },
+      "scene_overrides": {}
+    }
+  ]
+}
